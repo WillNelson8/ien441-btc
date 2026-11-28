@@ -380,3 +380,176 @@ try:
     files.download("hourly_results.csv")   # saves it to your computer
 except ImportError:
     print("\nSaved hourly_results.csv")
+
+
+# %% CELL 11 - Visual: watch the plan hour by hour -----------------------------------------
+# Pick a snapshot (a day), an order size and a refill rate, then press "Run model".
+# The chart shows the time-expanded network:
+#   rows    = the 4 exchanges, columns = the 10 hours
+#   circle  = cash sitting at that exchange at the start of that hour (bigger = more cash)
+#   arrow   = cash sent to another exchange (arrives the next hour); the numbered list above the
+#             chart gives the amount and the transfer fee of each arrow
+#   text under a circle = BTC bought there that hour and which price levels were used
+# Press Play (or drag the slider) to step through the day. The path and cost breakdown print below.
+# Run Cells 1 to 5 first. If you ran Cell 10, its hourly snapshots are in the list too.
+
+import plotly.graph_objects as go
+import ipywidgets as widgets
+from IPython.display import display, clear_output
+
+try:
+    import google.colab                      # in Colab, draw Plotly charts with Colab's renderer
+    import plotly.io as pio
+    pio.renderers.default = "colab"
+except ImportError:
+    pass
+
+BLUE, LIGHT, PALE, GREY, INK = "#1f5fbf", "#9cc0f0", "#e8f0fc", "#d5d9e0", "#1b2a41"
+
+# ---- the list of snapshots to choose from: every 9am day, plus the hourly ones if loaded ----
+def et_time(name):
+    # snapshot names are UTC, e.g. 2026-11-23_1400 -> Mon Nov 23, 09:00 AM ET
+    return pd.to_datetime(name, format="%Y-%m-%d_%H%M").tz_localize("UTC").tz_convert("America/New_York")
+
+DAILY_DF = levels_df
+choices = [(et_time(s).strftime("%a %b %d, %I:%M %p ET") + "  (daily)", s) for s in sorted(DAILY_DF["snapshot"].unique())]
+if "hourly_df" in globals():
+    choices += [(et_time(s).strftime("%a %b %d, %I:%M %p ET") + "  (hourly)", s) for s in sorted(hourly_df["snapshot"].unique())]
+
+
+def load_snapshot(name):
+    # put the chosen snapshot's price levels into `books`, which the model reads
+    global levels_df, books
+    source = DAILY_DF if name in set(DAILY_DF["snapshot"]) else hourly_df
+    levels_df = source
+    books = make_books(name)
+    levels_df = DAILY_DF          # put the daily data back for the other cells
+
+
+def money(d):
+    return f"${d/1e6:,.2f}M" if d >= 1e6 else f"${d/1e3:,.0f}K" if d >= 1e3 else f"${d:,.0f}"
+
+
+def build_figure(best, base, name, goal, rho):
+    start = et_time(name)
+    hour_label = {t: (start + pd.Timedelta(hours=t - 1)).strftime("%-I %p").lower() for t in ROUNDS}
+    row = {v: len(EXCHANGES) - i for i, v in enumerate(EXCHANGES)}       # Coinbase on top
+
+    # cash at the start of each hour = cash left last hour + cash that arrived this hour
+    cash_start = {}
+    for v in EXCHANGES:
+        for t in ROUNDS:
+            if t == 1:
+                cash_start[v, t] = best["budget"] if v == START else 0.0
+            else:
+                arrived = sum(d for (a, b, tt), d in best["moves"].items() if b == v and tt == t - 1)
+                cash_start[v, t] = best["cash"][v, t - 1] + arrived
+    biggest = max(cash_start.values())
+
+    # BTC bought and levels used at each exchange each hour
+    bought = {}
+    for (v, k, t), d in best["buys"].items():
+        btc, lv = bought.get((v, t), (0.0, []))
+        bought[v, t] = (btc + d / books[v][k]["p"], lv + [k])
+
+    def frame_parts(now):
+        # everything drawn when the animation is at hour `now`
+        xs, ys, sizes, colors, texts, hovers = [], [], [], [], [], []
+        for v in EXCHANGES:
+            for t in ROUNDS:
+                c = cash_start[v, t]
+                xs.append(t); ys.append(row[v])
+                sizes.append(10 + 34 * (c / biggest) ** 0.5 if c > 1 else 7)
+                if t > now:
+                    colors.append(GREY); texts.append("")
+                else:
+                    colors.append(BLUE if c > 1 else LIGHT)
+                    texts.append(money(c) if c > 1 else "")
+                hovers.append(f"{v}, {hour_label[t]}<br>cash at start: {money(c)}")
+        nodes = go.Scatter(x=xs, y=ys, mode="markers+text", text=texts, textposition="top center",
+                           textfont=dict(size=11, color=INK), hovertext=hovers, hoverinfo="text",
+                           marker=dict(size=sizes, color=colors, line=dict(width=1, color="white")))
+        # every frame has the same labels in the same order (Plotly matches them by position);
+        # labels for hours that have not happened yet are hidden with visible=False
+        notes = []
+        for (v, t), (btc, lv) in sorted(bought.items(), key=lambda b: (b[0][1], b[0][0])):   # BTC bought
+            lv = sorted(set(lv))
+            levels = f"L{lv[0]}" if len(lv) == 1 else f"L{lv[0]}-{lv[-1]}"
+            amount = f"{btc:.1f}" if btc >= 1 else f"{btc:.2f}"
+            notes.append(dict(x=t, y=row[v] - 0.36, text=f"<b>{amount} BTC</b><br>{levels}", showarrow=False,
+                              font=dict(size=10, color=BLUE), visible=t <= now))
+        listed = []
+        for i, ((v, u, t), d) in enumerate(sorted(best["moves"].items(), key=lambda m: m[0][2]), start=1):
+            shown = t < now                                  # transfers as numbered arrows to the next hour
+            notes.append(dict(x=t + 1, y=row[u], ax=t, ay=row[v], xref="x", yref="y", axref="x", ayref="y",
+                              showarrow=True, arrowhead=3, arrowsize=1.1, arrowwidth=2.5, arrowcolor=BLUE,
+                              standoff=12, startstandoff=12, text="", visible=shown))
+            notes.append(dict(x=t + 0.5, y=(row[v] + row[u]) / 2, showarrow=False, text=f"<b>{i}</b>",
+                              font=dict(size=11, color="white"), bgcolor=BLUE, borderpad=3, visible=shown))
+            if shown:
+                listed.append(f"<b>{i}</b>  {hour_label[t]}: {money(d)} {v} to {u}, fee ${TRANSFER_FEE[(v, u)]:,.0f}")
+        notes.append(dict(x=0, y=1.0, xref="paper", yref="paper", xanchor="left", yanchor="bottom", align="left",
+                          showarrow=False, font=dict(size=12, color=INK),
+                          text="<b>Transfers</b><br>" + ("<br>".join(listed) if listed else "none yet")))
+        column = [dict(type="rect", x0=now - 0.45, x1=now + 0.45, y0=0.4, y1=len(EXCHANGES) + 0.6,
+                       fillcolor=PALE, line=dict(width=0), layer="below")]
+        return nodes, notes, column
+
+    frames = []
+    for now in ROUNDS:
+        nodes, notes, column = frame_parts(now)
+        frames.append(go.Frame(name=str(now), data=[nodes], layout=dict(annotations=notes, shapes=column)))
+
+    saved = base["cost"] - best["cost"]
+    nodes, notes, column = frame_parts(len(ROUNDS))        # first view = the whole day
+    fig = go.Figure(data=[nodes], frames=frames)
+    fig.update_layout(
+        title=dict(text=f"<b>{start.strftime('%a %b %d, %Y')}</b> snapshot: buy {goal:g} BTC, refill rate {rho:g}<br>"
+                        f"Smart plan {money(best['cost'])}   vs   Coinbase only {money(base['cost'])}   =   "
+                        f"<b>saved ${saved:,.0f}</b>",
+                   x=0.01, y=0.985, yanchor="top", font=dict(size=15, color=INK)),
+        annotations=notes, shapes=column, height=600 + 18 * len(best["moves"]), plot_bgcolor="white", paper_bgcolor="white",
+        font=dict(family="Arial", color=INK), showlegend=False, margin=dict(l=90, r=20, t=110 + 18 * len(best["moves"]), b=110),
+        xaxis=dict(tickvals=ROUNDS, ticktext=[hour_label[t] for t in ROUNDS], range=[0.4, len(ROUNDS) + 0.6],
+                   showgrid=False, zeroline=False, fixedrange=True),
+        yaxis=dict(tickvals=[row[v] for v in EXCHANGES], ticktext=[f"<b>{v}</b>" for v in EXCHANGES],
+                   range=[0.4, len(EXCHANGES) + 0.6], showgrid=True, gridcolor="#eef1f5", zeroline=False, fixedrange=True),
+        updatemenus=[dict(type="buttons", x=0, y=-0.12, xanchor="left", showactive=False, buttons=[
+            dict(label="Play", method="animate",
+                 args=[None, dict(frame=dict(duration=1100, redraw=True), transition=dict(duration=0), fromcurrent=False)]),
+            dict(label="Pause", method="animate",
+                 args=[[None], dict(frame=dict(duration=0, redraw=False), mode="immediate")])])],
+        sliders=[dict(active=len(ROUNDS) - 1, x=0.12, y=-0.08, len=0.88, currentvalue=dict(prefix="Hour: "),
+                      steps=[dict(label=hour_label[t], method="animate",
+                                  args=[[str(t)], dict(frame=dict(duration=0, redraw=True), mode="immediate")])
+                             for t in ROUNDS])])
+    return fig
+
+
+# ---- the controls ----
+pick = widgets.Dropdown(options=choices, value=sorted(DAILY_DF["snapshot"].unique())[-1],      # newest day
+                        description="Snapshot:", layout=widgets.Layout(width="420px"))
+size = widgets.FloatText(value=GOAL_BTC, description="BTC to buy:", layout=widgets.Layout(width="200px"))
+rho = widgets.FloatSlider(value=REFILL, min=0, max=1, step=0.05, description="Refill rate:", readout_format=".2f")
+go_button = widgets.Button(description="Run model", button_style="primary")
+out = widgets.Output()
+
+
+def on_run(_):
+    with out:
+        clear_output()
+        print("Solving...")
+        load_snapshot(pick.value)
+        best, base = run(size.value, rho.value)
+        clear_output()
+        if best is None or best["status"] != "Optimal":
+            print("No plan: Coinbase alone (or all 4 exchanges) cannot supply that much BTC in this snapshot.")
+            print("Try a smaller order or a higher refill rate.")
+            return
+        build_figure(best, base, pick.value, size.value, rho.value).show()
+        show(best, base)                                   # path list and cost breakdown from Cell 6
+    load_snapshot(SNAPSHOT)                                # leave the other cells on their snapshot
+
+
+go_button.on_click(on_run)
+display(widgets.VBox([widgets.HBox([pick, size]), widgets.HBox([rho, go_button]), out]))
