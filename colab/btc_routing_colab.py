@@ -383,7 +383,7 @@ except ImportError:
 
 
 # %% CELL 11 - Visual: watch the plan hour by hour -----------------------------------------
-# Pick a snapshot (a day), an order size and a refill rate, then press "Run model".
+# Fill in the form on the right (pick a day, order size, refill rate), then run this cell.
 # The chart shows the time-expanded network:
 #   rows    = the 4 exchanges, columns = the 10 hours
 #   circle  = cash sitting at that exchange at the start of that hour (bigger = more cash)
@@ -391,32 +391,20 @@ except ImportError:
 #             chart gives the amount and the transfer fee of each arrow
 #   text under a circle = BTC bought there that hour and which price levels were used
 # Press Play (or drag the slider) to step through the day. The path and cost breakdown print below.
-# Run Cells 1 to 5 first. If you ran Cell 10, its hourly snapshots are in the list too.
+# Run Cells 1 to 6 first.
+
+DAY = "2026-11-28"          # @param {type:"date"}
+BTC_TO_BUY = 100            # @param {type:"number"}
+REFILL_RATE = 0.5           # @param {type:"slider", min:0, max:1, step:0.05}
 
 import plotly.graph_objects as go
-import ipywidgets as widgets
-from IPython.display import display, clear_output, HTML
 
 BLUE, LIGHT, PALE, GREY, INK = "#1f5fbf", "#9cc0f0", "#e8f0fc", "#d5d9e0", "#1b2a41"
 
-# ---- the list of snapshots to choose from: every 9am day, plus the hourly ones if loaded ----
+
 def et_time(name):
-    # snapshot names are UTC, e.g. 2026-11-23_1400 -> Mon Nov 23, 09:00 AM ET
+    # snapshot names are UTC, e.g. 2026-11-23_1400 -> 9:00 am Eastern on Nov 23
     return pd.to_datetime(name, format="%Y-%m-%d_%H%M").tz_localize("UTC").tz_convert("America/New_York")
-
-DAILY_DF = levels_df
-choices = [(et_time(s).strftime("%a %b %d, %I:%M %p ET") + "  (daily)", s) for s in sorted(DAILY_DF["snapshot"].unique())]
-if "hourly_df" in globals():
-    choices += [(et_time(s).strftime("%a %b %d, %I:%M %p ET") + "  (hourly)", s) for s in sorted(hourly_df["snapshot"].unique())]
-
-
-def load_snapshot(name):
-    # put the chosen snapshot's price levels into `books`, which the model reads
-    global levels_df, books
-    source = DAILY_DF if name in set(DAILY_DF["snapshot"]) else hourly_df
-    levels_df = source
-    books = make_books(name)
-    levels_df = DAILY_DF          # put the daily data back for the other cells
 
 
 def money(d):
@@ -519,32 +507,18 @@ def build_figure(best, base, name, goal, rho):
     return fig
 
 
-# ---- the controls ----
-pick = widgets.Dropdown(options=choices, value=sorted(DAILY_DF["snapshot"].unique())[-1],      # newest day
-                        description="Snapshot:", layout=widgets.Layout(width="420px"))
-size = widgets.FloatText(value=GOAL_BTC, description="BTC to buy:", layout=widgets.Layout(width="200px"))
-rho = widgets.FloatSlider(value=REFILL, min=0, max=1, step=0.05, description="Refill rate:", readout_format=".2f")
-go_button = widgets.Button(description="Run model", button_style="primary")
-out = widgets.Output()
-
-
-def on_run(_):
-    with out:
-        clear_output()
-        print("Solving...")
-        load_snapshot(pick.value)
-        best, base = run(size.value, rho.value)
-        clear_output()
-        if best is None or best["status"] != "Optimal":
-            print("No plan: Coinbase alone (or all 4 exchanges) cannot supply that much BTC in this snapshot.")
-            print("Try a smaller order or a higher refill rate.")
-        else:
-            fig = build_figure(best, base, pick.value, size.value, rho.value)
-            # show the chart as HTML (fig.show() stays blank inside a widget in Colab)
-            display(HTML(fig.to_html(include_plotlyjs="cdn", full_html=False, auto_play=False)))
-            show(best, base)                               # path list and cost breakdown from Cell 6
-    load_snapshot(SNAPSHOT)                                # leave the other cells on their snapshot
-
-
-go_button.on_click(on_run)
-display(widgets.VBox([widgets.HBox([pick, size]), widgets.HBox([rho, go_button]), out]))
+# ---- find the 9 am snapshot for the chosen day, solve, and draw ----
+matches = [s for s in SNAPSHOTS if s.startswith(str(DAY))]
+if not matches:
+    print(f"No snapshot for {DAY}. Days available:", ", ".join(sorted({s[:10] for s in SNAPSHOTS})))
+else:
+    name = matches[0]
+    books = make_books(name)                       # the model reads this global
+    best, base = run(BTC_TO_BUY, REFILL_RATE)
+    if best is None or best["status"] != "Optimal":
+        print("No plan: Coinbase alone (or all 4 exchanges) cannot supply that much BTC in this snapshot.")
+        print("Try a smaller order or a higher refill rate.")
+    else:
+        build_figure(best, base, name, BTC_TO_BUY, REFILL_RATE).show()
+        show(best, base)                           # path list and cost breakdown from Cell 6
+    books = make_books(SNAPSHOT)                   # put the other cells back on their snapshot
