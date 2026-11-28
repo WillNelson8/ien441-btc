@@ -545,9 +545,9 @@ def on_run(_):
         if best is None or best["status"] != "Optimal":
             print("No plan: Coinbase alone (or all 4 exchanges) cannot supply that much BTC in this snapshot.")
             print("Try a smaller order or a higher refill rate.")
-            return
-        build_figure(best, base, pick.value, size.value, rho.value).show()
-        show(best, base)                                   # path list and cost breakdown from Cell 6
+        else:
+            build_figure(best, base, pick.value, size.value, rho.value).show()
+            show(best, base)                               # path list and cost breakdown from Cell 6
     load_snapshot(SNAPSHOT)                                # leave the other cells on their snapshot
 
 
