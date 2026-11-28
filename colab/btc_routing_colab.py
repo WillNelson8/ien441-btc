@@ -395,14 +395,7 @@ except ImportError:
 
 import plotly.graph_objects as go
 import ipywidgets as widgets
-from IPython.display import display, clear_output
-
-try:
-    import google.colab                      # in Colab, draw Plotly charts with Colab's renderer
-    import plotly.io as pio
-    pio.renderers.default = "colab"
-except ImportError:
-    pass
+from IPython.display import display, clear_output, HTML
 
 BLUE, LIGHT, PALE, GREY, INK = "#1f5fbf", "#9cc0f0", "#e8f0fc", "#d5d9e0", "#1b2a41"
 
@@ -546,7 +539,9 @@ def on_run(_):
             print("No plan: Coinbase alone (or all 4 exchanges) cannot supply that much BTC in this snapshot.")
             print("Try a smaller order or a higher refill rate.")
         else:
-            build_figure(best, base, pick.value, size.value, rho.value).show()
+            fig = build_figure(best, base, pick.value, size.value, rho.value)
+            # show the chart as HTML (fig.show() stays blank inside a widget in Colab)
+            display(HTML(fig.to_html(include_plotlyjs="cdn", full_html=False, auto_play=False)))
             show(best, base)                               # path list and cost breakdown from Cell 6
     load_snapshot(SNAPSHOT)                                # leave the other cells on their snapshot
 
