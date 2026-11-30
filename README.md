@@ -13,7 +13,7 @@ starting with all cash at Coinbase.
 | `colab/btc_routing.ipynb` | The Colab notebook: loads the price levels, solves the model, prints the path and cost breakdown, runs the experiments. |
 | `colab/btc_routing_colab.py` | Same notebook as plain text, one `# %% CELL` block per Colab cell. |
 | `levels.csv` | **The file the model runs on:** every 9 am snapshot split into 10 price levels per exchange (q = dollars for sale, average price). Rebuilt automatically after each snapshot. |
-| `levels_hourly.csv` | The same for the hourly Mac snapshots (used by notebook Cell 10). Rebuilt and pushed by the Mac after the last snapshot each day. |
+| `levels_hourly.csv` | The same for the hourly Mac snapshots (used by notebook Cell 9). Rebuilt and pushed by the Mac after the last snapshot each day. |
 | `results/hourly_results.csv` | Model results for every hourly snapshot (100 BTC, refill rate 0.5). |
 | `make_levels_csv.py` | Builds `levels.csv` from `data/`, or `levels_hourly.csv` from `mac-backup/hourly/data/`. |
 | `collect_books.py` | Takes one order book snapshot from all 4 exchanges. |
@@ -31,7 +31,7 @@ starting with all cash at Coinbase.
    in Colab under the key icon (Secrets) as `GITHUB_TOKEN`, with Notebook access on.
 5. Run the cells in order. Cell 2 reads `levels.csv` straight from GitHub (or asks you to upload it
    if the token is missing) and uses the newest snapshot (change `SNAPSHOT` there to pick another).
-   Cell 9 runs every 9 am snapshot and averages the results. Cell 10 runs every hourly snapshot.
+   Cell 8 runs every 9 am snapshot and averages the results. Cell 9 runs every hourly snapshot. Cell 10 draws the animated plan.
 
 Colab does not save back to GitHub on its own. Use **File > Save a copy in GitHub** to save changes.
 

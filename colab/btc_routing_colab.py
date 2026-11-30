@@ -141,7 +141,7 @@ print(table)
 # This is the mixed-integer program from the paper, written in PuLP.
 # solve_model(goal, refill, budget, coinbase_only) returns the plan and its cost.
 
-def solve_model(goal, refill, budget, coinbase_only=False, relax=False):
+def solve_model(goal, refill, budget, coinbase_only=False):
     model = pulp.LpProblem("btc_routing", pulp.LpMinimize)
     pairs = [(v, u) for v in EXCHANGES for u in EXCHANGES if v != u]   # 12 transfer routes
     M = budget                                                        # big number = total cash
@@ -155,9 +155,7 @@ def solve_model(goal, refill, budget, coinbase_only=False, relax=False):
     # B[v,t] = cash left at exchange v at the end of round t
     B = {v: {t: pulp.LpVariable(f"B_{v}_{t}", lowBound=0) for t in ROUNDS} for v in EXCHANGES}
     # w[v,u,t] = 1 if any money is sent from v to u in round t (binary)
-    # (relax=True lets w be any number from 0 to 1: the "LP relaxation")
-    w_type = pulp.LpContinuous if relax else pulp.LpBinary
-    w = {(v, u): {t: pulp.LpVariable(f"w_{v}_{u}_{t}", lowBound=0, upBound=1, cat=w_type) for t in ROUNDS}
+    w = {(v, u): {t: pulp.LpVariable(f"w_{v}_{u}_{t}", cat=pulp.LpBinary) for t in ROUNDS}
          for (v, u) in pairs}
 
     # ----- objective: dollars spent on BTC + transfer fees -----
@@ -295,17 +293,7 @@ results = pd.DataFrame(rows)
 print(results.to_string(index=False))
 
 
-# %% CELL 8 - LP relaxation (optional) ------------------------------------------------------
-# Same model, but w can be any number from 0 to 1 instead of only 0 or 1.
-# Its cost is a lower bound on the true cost; the gap shows how much the flat fees matter.
-
-relaxed = solve_model(GOAL_BTC, REFILL, budget=best["budget"], relax=True)
-print(f"MIP cost:            ${best['cost']:,.2f}")
-print(f"LP relaxation cost:  ${relaxed['cost']:,.2f}")
-print(f"Gap:                 ${best['cost'] - relaxed['cost']:,.2f}")
-
-
-# %% CELL 9 - Run every snapshot and average the results ------------------------------------
+# %% CELL 8 - Run every snapshot and average the results ------------------------------------
 # For each snapshot in levels.csv: solve the model and the Coinbase-only baseline,
 # then show the average savings and the lowest/highest day.
 # Set USE to a list of snapshot names to pick only some (for example only the 9 am ones).
@@ -335,7 +323,7 @@ if "saved %" in per_day:
 books = make_books(SNAPSHOT)   # put the chosen snapshot back for the other cells
 
 
-# %% CELL 10 - Run every hourly snapshot (Mac backups) -----------------------------------
+# %% CELL 9 - Run every hourly snapshot (Mac backups) -----------------------------------
 # The Mac takes a snapshot every hour from 9 am to 7 pm Eastern (mac-backup/hourly/).
 # levels_hourly.csv holds those, split into price levels the same way as levels.csv.
 # For each hour: solve the model as if the order started at that hour, compare with
@@ -382,7 +370,7 @@ except ImportError:
     print("\nSaved hourly_results.csv")
 
 
-# %% CELL 11 - Visual: watch the plan hour by hour -----------------------------------------
+# %% CELL 10 - Visual: watch the plan hour by hour -----------------------------------------
 # Fill in the form on the right (pick a day, order size, refill rate), then run this cell.
 # The chart shows the time-expanded network:
 #   rows    = the 4 exchanges, columns = the 10 hours
