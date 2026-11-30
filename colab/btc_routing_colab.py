@@ -323,54 +323,7 @@ if "saved %" in per_day:
 books = make_books(SNAPSHOT)   # put the chosen snapshot back for the other cells
 
 
-# %% CELL 9 - Run every hourly snapshot (Mac backups) -----------------------------------
-# The Mac takes a snapshot every hour from 9 am to 7 pm Eastern (mac-backup/hourly/).
-# levels_hourly.csv holds those, split into price levels the same way as levels.csv.
-# For each hour: solve the model as if the order started at that hour, compare with
-# Coinbase only, and save the table as hourly_results.csv.
-
-hourly_df = load_csv("levels_hourly.csv")
-HOURLY = sorted(hourly_df["snapshot"].unique())
-SIZE_BTC = GOAL_BTC        # order size (BTC), from Cell 3
-RHO = REFILL               # refill rate, from Cell 3
-
-daily_df = levels_df       # keep the 9 am data to put back at the end
-levels_df = hourly_df      # make_books reads levels_df
-rows = []
-for name in HOURLY:
-    books = make_books(name)                                    # the model reads this global
-    utc = pd.to_datetime(hourly_df[hourly_df["snapshot"] == name]["time_utc"].iloc[0])
-    eastern = utc.tz_localize("UTC").tz_convert("America/New_York")
-    b, cb = run(SIZE_BTC, RHO)
-    row = {"snapshot": name, "date": eastern.strftime("%Y-%m-%d"), "start (ET)": eastern.strftime("%I:%M %p")}
-    if b is None or b["status"] != "Optimal":
-        row["result"] = "not enough BTC for sale"
-    else:
-        row.update({"smart plan $": round(b["cost"]), "Coinbase only $": round(cb["cost"]),
-                    "saved $": round(cb["cost"] - b["cost"]),
-                    "saved %": round(100 * (cb["cost"] - b["cost"]) / cb["cost"], 3),
-                    "transfers": b["n_transfers"],
-                    "moves": ", ".join(f"{v} to {u} (round {t})" for (v, u, t) in b["moves"])})
-    rows.append(row)
-levels_df = daily_df       # put the 9 am data back for the other cells
-books = make_books(SNAPSHOT)
-
-hourly_results = pd.DataFrame(rows)
-print(f"{SIZE_BTC} BTC, refill rate {RHO}")
-print(hourly_results.drop(columns=["snapshot", "moves"]).to_string(index=False))
-for day, g in hourly_results.dropna(subset=["saved $"]).groupby("date"):
-    print(f"\n{day}: {len(g)} hours, average saved ${g['saved $'].mean():,.0f}, "
-          f"lowest ${g['saved $'].min():,.0f}, highest ${g['saved $'].max():,.0f}")
-
-hourly_results.to_csv("hourly_results.csv", index=False)
-try:
-    from google.colab import files
-    files.download("hourly_results.csv")   # saves it to your computer
-except ImportError:
-    print("\nSaved hourly_results.csv")
-
-
-# %% CELL 10 - Visual: watch the plan hour by hour -----------------------------------------
+# %% CELL 9 - Visual: watch the plan hour by hour -----------------------------------------
 # Fill in the form on the right (pick a day, order size, refill rate), then run this cell.
 # The chart shows the time-expanded network:
 #   rows    = the 4 exchanges, columns = the 10 hours
