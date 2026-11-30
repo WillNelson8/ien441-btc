@@ -463,3 +463,86 @@ else:
         build_figure(best, base, name, BTC_TO_BUY, REFILL_RATE).show()
         show(best, base)                           # path list and cost breakdown from Cell 6
     books = make_books(SNAPSHOT)                   # put the other cells back on their snapshot
+
+
+# %% CELL 10 - Data collection: take a live snapshot (optional) ------------------------------
+# This is how our data was collected. GitHub runs the same steps (collect_books.py and
+# make_levels_csv.py in the repo) automatically at exactly 9:00 am Eastern every day; this cell
+# runs them once, right now, so you can see the whole pipeline in the notebook.
+#   Step 1: download each exchange's public order book (no account or API key needed)
+#   Step 2: keep the sell orders (asks) within 2% above the mid price
+#   Step 3: group them into 10 price levels, each 0.1% wide, and add up q (dollars for sale)
+# The numbers are from the moment you run it, not 9 am, so the results in the paper still use
+# the 9 am snapshots. To run the model on this live snapshot: set SNAPSHOT = LIVE_NAME, then
+# run Cells 4 and 6 again.
+
+import datetime
+import requests
+
+KEEP = 0.02        # keep sell orders up to 2% above the mid price
+BAND = 0.001       # each price level is 0.1% wide
+
+
+def get(url):
+    r = requests.get(url, timeout=30, headers={"User-Agent": "ien441-class-project"})
+    r.raise_for_status()
+    return r.json()
+
+
+# each exchange's public order book page has a different format; each function returns
+# bids and asks as lists of (price in $, BTC for sale)
+def coinbase():
+    b = get("https://api.exchange.coinbase.com/products/BTC-USD/book?level=2")
+    return [(float(p), float(s)) for p, s, _ in b["bids"]], [(float(p), float(s)) for p, s, _ in b["asks"]]
+
+def kraken():
+    b = list(get("https://api.kraken.com/0/public/Depth?pair=XBTUSD&count=500")["result"].values())[0]
+    return [(float(p), float(s)) for p, s, _ in b["bids"]], [(float(p), float(s)) for p, s, _ in b["asks"]]
+
+def gemini():
+    b = get("https://api.gemini.com/v1/book/btcusd?limit_bids=50&limit_asks=0")
+    return ([(float(o["price"]), float(o["amount"])) for o in b["bids"]],
+            [(float(o["price"]), float(o["amount"])) for o in b["asks"]])
+
+def bitstamp():
+    b = get("https://www.bitstamp.net/api/v2/order_book/btcusd/")
+    return [(float(p), float(s)) for p, s in b["bids"]], [(float(p), float(s)) for p, s in b["asks"]]
+
+
+now = datetime.datetime.now(datetime.timezone.utc)
+LIVE_NAME = "live_" + now.strftime("%Y-%m-%d_%H%M")
+rows = []
+for name, fetch in [("Coinbase", coinbase), ("Kraken", kraken), ("Gemini", gemini), ("Bitstamp", bitstamp)]:
+    try:
+        bids, asks = fetch()
+    except Exception as e:
+        print(f"{name:9s} FAILED: {e}")             # one exchange down: keep going with the others
+        continue
+    mid = (max(p for p, s in bids) + min(p for p, s in asks)) / 2   # halfway between best bid and best ask
+    asks = [(p, s) for p, s in asks if p <= mid * (1 + KEEP)]      # Step 2
+    for k in range(1, 11):                                            # Step 3
+        low, high = mid * (1 + BAND * (k - 1)), mid * (1 + BAND * k)
+        level = [(p, s) for p, s in asks if low <= p < high]
+        dollars = sum(p * s for p, s in level)
+        btc = sum(s for p, s in level)
+        rows.append({"snapshot": LIVE_NAME, "time_utc": now.isoformat(timespec="seconds"), "exchange": name,
+                     "mid": round(mid, 2), "level": k, "low_price": round(low, 2), "high_price": round(high, 2),
+                     "q_dollars": round(dollars, 2), "btc_for_sale": round(btc, 6),
+                     "avg_price": round(dollars / btc, 2) if btc > 0 else round((low + high) / 2, 2)})
+    print(f"{name:9s} mid ${mid:,.2f}   {len(asks):4d} sell orders within 2%   ${sum(p*s for p, s in asks)/1e6:,.1f}M for sale")
+
+live = pd.DataFrame(rows)
+if live.empty:
+    print("\nNo exchange answered. Check the internet connection and run this cell again.")
+else:
+    live.to_csv("live_levels.csv", index=False)   # same columns as levels.csv
+    table = live.pivot(index="level", columns="exchange", values="q_dollars") / 1e6
+    print(f"\nLive snapshot {LIVE_NAME} (UTC): dollars for sale at each level ($ millions)")
+    print(table.reindex(columns=[v for v in EXCHANGES if v in table.columns]).round(2))
+    missing = [v for v in EXCHANGES if v not in set(live["exchange"])]
+    if missing:                                   # the model needs all 4 order books
+        print(f"\n{', '.join(missing)} did not answer, so this snapshot is not added to the model. Run the cell again.")
+    else:
+        levels_df = pd.concat([levels_df, live], ignore_index=True)
+        SNAPSHOTS = sorted(levels_df["snapshot"].unique())
+        print("\nSaved as live_levels.csv. To run the model on it: SNAPSHOT = LIVE_NAME, then run Cells 4 and 6.")
