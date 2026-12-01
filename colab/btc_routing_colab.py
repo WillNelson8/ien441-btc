@@ -18,20 +18,20 @@ print("PuLP version:", pulp.__version__)
 
 
 # %% CELL 2 - Load the price levels (levels.csv) -----------------------------------------
-# levels.csv is in the GitHub repo "ien441-btc-snapshots". It holds every snapshot already
+# levels.csv is in the GitHub repo "ien441-btc". It holds every snapshot already
 # split into 10 price levels per exchange (made by make_levels_csv.py, updated every day).
 #
 # This cell reads it straight from GitHub, so you never download or upload it.
 # The repo is private, so Colab needs a GitHub token (set up once):
 #   1) On GitHub: Settings > Developer settings > Fine-grained tokens > Generate new token.
-#      Repository access: only ien441-btc-snapshots.  Permissions: Contents = Read-only.
+#      Repository access: only ien441-btc.  Permissions: Contents = Read-only.
 #   2) In Colab: click the key icon on the left (Secrets), add a secret named GITHUB_TOKEN,
 #      paste the token as its value, and turn on "Notebook access".
 # If that does not work, the cell opens a file picker so you can upload the CSV instead.
 
 import io
 
-REPO = "WillNelson8/ien441-btc-snapshots"
+REPO = "WillNelson8/ien441-btc"
 
 def load_csv(name):
     # read a CSV from the GitHub repo (in Colab) or from this folder (on a laptop)

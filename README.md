@@ -26,7 +26,7 @@ starting with all cash at Coinbase.
 
 1. Go to colab.research.google.com, then **File > Open notebook > GitHub**.
 2. Tick **Include private repos** (and sign in to GitHub if asked).
-3. Pick `WillNelson8/ien441-btc-snapshots` and open `colab/btc_routing.ipynb`.
+3. Pick `WillNelson8/ien441-btc` and open `colab/btc_routing.ipynb`.
 4. One time only: make a GitHub fine-grained token (only this repo, Contents = Read-only) and add it
    in Colab under the key icon (Secrets) as `GITHUB_TOKEN`, with Notebook access on.
 5. Run the cells in order. Cell 2 reads `levels.csv` straight from GitHub (or asks you to upload it
