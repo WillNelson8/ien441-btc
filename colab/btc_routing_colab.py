@@ -296,9 +296,9 @@ print(results.to_string(index=False))
 # %% CELL 8 - Run every snapshot and average the results ------------------------------------
 # For each snapshot in levels.csv: solve the model and the Coinbase-only baseline,
 # then show the average savings and the lowest/highest day.
-# Set USE to a list of snapshot names to pick only some (for example only the 9 am ones).
+# USE = the snapshots to run: the seven 9 am snapshots in the paper (Nov 23 to Nov 29, 2026).
 
-USE = [s for s in SNAPSHOTS if s.endswith("_1400")] or SNAPSHOTS   # 9 am ones if there are any
+USE = [s for s in SNAPSHOTS if s.endswith("_1400") and "2026-11-23" <= s[:10] <= "2026-11-29"]
 SIZE = 10_000_000          # order size in dollars
 RHO = REFILL
 

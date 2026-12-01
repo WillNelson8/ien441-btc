@@ -31,7 +31,7 @@ starting with all cash at Coinbase.
    in Colab under the key icon (Secrets) as `GITHUB_TOKEN`, with Notebook access on.
 5. Run the cells in order. Cell 2 reads `levels.csv` straight from GitHub (or asks you to upload it
    if the token is missing) and uses the newest snapshot (change `SNAPSHOT` there to pick another).
-   Cell 8 runs every 9 am snapshot and averages the results. Cell 9 draws the animated plan. Cell 10 (optional) takes a live snapshot to show how collection works.
+   Cell 8 runs the seven 9 am snapshots used in the paper (Nov 23 to 29) and averages the results. Cell 9 draws the animated plan. Cell 10 (optional) takes a live snapshot to show how collection works.
 
 Colab does not save back to GitHub on its own. Use **File > Save a copy in GitHub** to save changes.
 
