@@ -18,48 +18,31 @@ print("PuLP version:", pulp.__version__)
 
 
 # %% CELL 2 - Load the price levels (levels.csv) -----------------------------------------
-# levels.csv is in the GitHub repo "ien441-btc". It holds every snapshot already
-# split into 10 price levels per exchange (made by make_levels_csv.py, updated every day).
+# levels.csv is the data file that comes with this notebook. It holds the 9 am order books
+# of all 4 exchanges for seven days (Nov 23 to 29, 2026), already split into 10 price levels
+# per exchange.
 #
-# This cell reads it straight from GitHub, so you never download or upload it.
-# The repo is private, so Colab needs a GitHub token (set up once):
-#   1) On GitHub: Settings > Developer settings > Fine-grained tokens > Generate new token.
-#      Repository access: only ien441-btc.  Permissions: Contents = Read-only.
-#   2) In Colab: click the key icon on the left (Secrets), add a secret named GITHUB_TOKEN,
-#      paste the token as its value, and turn on "Notebook access".
-# If that does not work, the cell opens a file picker so you can upload the CSV instead.
+# Run this cell, click "Choose Files", and pick levels.csv. That is the only file you need.
+# (If levels.csv is already in this folder, the cell uses it without asking.)
 
 import io
+import os
 
-REPO = "WillNelson8/ien441-btc"
+if os.path.exists("levels.csv"):
+    levels_df = pd.read_csv("levels.csv")
+else:
+    from google.colab import files
+    print("Click Choose Files and pick levels.csv:")
+    uploaded = files.upload()                         # opens a file picker
+    levels_df = pd.read_csv(io.BytesIO(list(uploaded.values())[0]))
 
-def load_csv(name):
-    # read a CSV from the GitHub repo (in Colab) or from this folder (on a laptop)
-    try:
-        from google.colab import userdata, files      # only works inside Colab
-    except ImportError:
-        return pd.read_csv(name)                      # on a laptop: the file next to this notebook
-    try:
-        import requests
-        token = userdata.get("GITHUB_TOKEN")
-        url = f"https://raw.githubusercontent.com/{REPO}/main/{name}"
-        r = requests.get(url, headers={"Authorization": f"token {token}"}, timeout=30)
-        r.raise_for_status()
-        print(f"Loaded {name} from GitHub")
-        return pd.read_csv(io.StringIO(r.text))
-    except Exception as e:
-        print(f"Could not read {name} from GitHub ({e}). Upload it instead:")
-        uploaded = files.upload()                     # opens a file picker
-        return pd.read_csv(io.BytesIO(list(uploaded.values())[0]))
-
-levels_df = load_csv("levels.csv")
 SNAPSHOTS = sorted(levels_df["snapshot"].unique())
 print("Snapshots in the file (date_time in UTC; 1400 = 9:00 am Eastern):")
 for name in SNAPSHOTS:
     print("  ", name)
 
-# Pick the snapshot to use. The last one in the list is the newest.
-SNAPSHOT = SNAPSHOTS[-1]
+# Pick the snapshot to use. Nov 26 is the base case in the paper.
+SNAPSHOT = "2026-11-26_1400"
 print("\nUsing snapshot:", SNAPSHOT)
 
 
@@ -138,7 +121,7 @@ print(table)
 
 
 # %% CELL 5 - The model ---------------------------------------------------------------------
-# This is the mixed-integer program from the paper, written in PuLP.
+# This is the mixed-integer program, written in PuLP.
 # solve_model(goal, refill, budget, coinbase_only) returns the plan and its cost.
 
 def solve_model(goal, refill, budget, coinbase_only=False):
@@ -348,8 +331,11 @@ def et_time(name):
     return pd.to_datetime(name, format="%Y-%m-%d_%H%M").tz_localize("UTC").tz_convert("America/New_York")
 
 
+USD = "&#36;"      # the $ sign for chart text (in Colab, Plotly reads text between two plain $ as math)
+
+
 def money(d):
-    return f"${d/1e6:,.2f}M" if d >= 1e6 else f"${d/1e3:,.0f}K" if d >= 1e3 else f"${d:,.0f}"
+    return f"{USD}{d/1e6:,.2f}M" if d >= 1e6 else f"{USD}{d/1e3:,.0f}K" if d >= 1e3 else f"{USD}{d:,.0f}"
 
 
 def build_figure(best, base, name, goal, rho):
@@ -409,7 +395,7 @@ def build_figure(best, base, name, goal, rho):
             notes.append(dict(x=t + 0.5, y=(row[v] + row[u]) / 2, showarrow=False, text=f"<b>{i}</b>",
                               font=dict(size=11, color="white"), bgcolor=BLUE, borderpad=3, visible=shown))
             if shown:
-                listed.append(f"<b>{i}</b>  {hour_label[t]}: {money(d)} {v} to {u}, fee ${TRANSFER_FEE[(v, u)]:,.0f}")
+                listed.append(f"<b>{i}</b>  {hour_label[t]}: {money(d)} {v} to {u}, fee {USD}{TRANSFER_FEE[(v, u)]:,.0f}")
         notes.append(dict(x=0, y=1.0, xref="paper", yref="paper", xanchor="left", yanchor="bottom", align="left",
                           showarrow=False, font=dict(size=12, color=INK),
                           text="<b>Transfers</b><br>" + ("<br>".join(listed) if listed else "none yet")))
@@ -428,8 +414,8 @@ def build_figure(best, base, name, goal, rho):
     fig.update_layout(
         title=dict(text=f"<b>{start.strftime('%a %b %d, %Y')}</b> snapshot: buy {goal:g} BTC, refill rate {rho:g}<br>"
                         f"Smart plan {money(best['cost'])}   vs   Coinbase only {money(base['cost'])}   =   "
-                        f"<b>saved ${saved:,.0f}</b>",
-                   x=0.01, y=0.985, yanchor="top", font=dict(size=15, color=INK)),
+                        f"<b>saved {USD}{saved:,.0f}</b>",
+                   x=0.01, y=0.965, yanchor="top", font=dict(size=15, color=INK)),
         annotations=notes, shapes=column, height=600 + 18 * len(best["moves"]), plot_bgcolor="white", paper_bgcolor="white",
         font=dict(family="Arial", color=INK), showlegend=False, margin=dict(l=90, r=20, t=110 + 18 * len(best["moves"]), b=110),
         xaxis=dict(tickvals=ROUNDS, ticktext=[hour_label[t] for t in ROUNDS], range=[0.4, len(ROUNDS) + 0.6],
@@ -466,9 +452,9 @@ else:
 
 
 # %% CELL 10 - Data collection: take a live snapshot (optional) ------------------------------
-# This is how our data was collected. GitHub runs the same steps (collect_books.py and
-# make_levels_csv.py in the repo) automatically at exactly 9:00 am Eastern every day; this cell
-# runs them once, right now, so you can see the whole pipeline in the notebook.
+# This is how our data was collected. An automatic job ran these same steps at 9:00 am Eastern
+# every day; this cell runs them once, right now, so you can see the whole pipeline.
+# It is not needed for any result above.
 #   Step 1: download each exchange's public order book (no account or API key needed)
 #   Step 2: keep the sell orders (asks) within 2% above the mid price
 #   Step 3: group them into 10 price levels, each 0.1% wide, and add up q (dollars for sale)
